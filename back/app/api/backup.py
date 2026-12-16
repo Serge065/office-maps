@@ -134,6 +134,15 @@ def _do_restore(filepath: Path) -> dict:
     result = _run_psql(filepath)
     if result.returncode != 0:
         raise RuntimeError(result.stdout[-3000:] + "\n" + result.stderr[-3000:])
+
+    # Older backups don't contain the maps table / map_id columns.
+    # Bring the restored schema up to date before the app starts using it.
+    from app.core.init_db import init_database
+    try:
+        init_database()
+    except Exception as e:
+        raise RuntimeError(f"Database restored, but schema migration failed: {e}")
+
     return {"detail": f"Restored from {filepath.name}"}
 
 

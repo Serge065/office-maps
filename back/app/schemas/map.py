@@ -1,5 +1,26 @@
 from pydantic import BaseModel
 from typing import Optional, List
+from datetime import datetime
+
+
+class MapCreate(BaseModel):
+    name: str
+    background: Optional[str] = None
+
+
+class MapUpdate(BaseModel):
+    name: str
+
+
+class MapResponse(BaseModel):
+    id: int
+    name: str
+    background: Optional[str] = None
+    created_at: Optional[datetime] = None
+    desk_count: int = 0
+    label_count: int = 0
+    printer_count: int = 0
+    model_config = {"from_attributes": True}
 
 
 class DepartmentCreate(BaseModel):

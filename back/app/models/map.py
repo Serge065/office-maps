@@ -1,8 +1,26 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, Text, DateTime
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
+from datetime import datetime, timezone
 
 from app.core.database import Base
+
+
+class OfficeMap(Base):
+    __tablename__ = "maps"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String(200), nullable=False, default="Карта офиса")
+    background = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    desks = relationship("Desk", back_populates="map", cascade="all, delete-orphan")
+    labels = relationship("Label", back_populates="map", cascade="all, delete-orphan")
+    printers = relationship("Printer", back_populates="map", cascade="all, delete-orphan")
 
 
 class Department(Base):
@@ -27,12 +45,14 @@ class Desk(Base):
     __tablename__ = "desks"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    map_id = Column(Integer, ForeignKey("maps.id", ondelete="CASCADE"), nullable=False, index=True)
     x = Column(Float, nullable=False, default=100)
     y = Column(Float, nullable=False, default=100)
     width = Column(Float, nullable=False, default=120)
     height = Column(Float, nullable=False, default=60)
     rotation = Column(Float, nullable=False, default=0)
 
+    map = relationship("OfficeMap", back_populates="desks")
     persons = relationship("Person", back_populates="desk", cascade="all, delete-orphan")
 
 
@@ -58,17 +78,21 @@ class Label(Base):
     __tablename__ = "labels"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    map_id = Column(Integer, ForeignKey("maps.id", ondelete="CASCADE"), nullable=False, index=True)
     text = Column(String(500), nullable=False, default="Надпись")
     x = Column(Float, nullable=False, default=100)
     y = Column(Float, nullable=False, default=100)
     width = Column(Float, nullable=False, default=120)
     height = Column(Float, nullable=False, default=40)
     rotation = Column(Float, nullable=False, default=0)
+
+    map = relationship("OfficeMap", back_populates="labels")
     
 class Printer(Base):
     __tablename__ = "printers"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    map_id = Column(Integer, ForeignKey("maps.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(150), nullable=False, default="Принтер")
     location = Column(String(300), nullable=True)
     ip_address = Column(String(50), nullable=True)
@@ -77,6 +101,8 @@ class Printer(Base):
     width = Column(Float, nullable=False, default=50)
     height = Column(Float, nullable=False, default=50)
     rotation = Column(Float, nullable=False, default=0)
+
+    map = relationship("OfficeMap", back_populates="printers")
 
 class Setting(Base):
     __tablename__ = "settings"

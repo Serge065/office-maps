@@ -1,164 +1,266 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mapApi, labelApi, printerApi } from '../api/client';
+import { mapApi } from '../api/client';
 import TopBar from '../components/TopBar';
-import SearchBar from '../components/SearchBar';
-import OfficeMap from '../components/OfficeMap';
-import DeskViewModal from '../components/DeskViewModal';
-import FeedbackModal from '../components/FeeadbackModal';
+import MapFormModal from '../components/MapFormModal';
+import ChangePasswordModal from '../components/ChangePasswordModal';
 import { useAuth } from '../context/AuthContext';
-import PrinterViewModal from '../components/PrinterViewModal';
+import './HomePage.css';
 
 export default function HomePage() {
-    const { user, loading: authLoading, logout } = useAuth();
-    const navigate = useNavigate();
-    const mapRef = useRef(null);
-    const [desks, setDesks] = useState([]);
-    const [labels, setLabels] = useState([]);
-    const [printers, setPrinters] = useState([]);
-    const [selectedPrinter, setSelectedPrinter] = useState(null);
-    const [bgImage, setBgImage] = useState(undefined);
-    const [selectedDesk, setSelectedDesk] = useState(null);
-    const [focusDeskId, setFocusDeskId] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [showFeedback, setShowFeedback] = useState(false);
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
+  const [maps, setMaps] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showChangePwd, setShowChangePwd] = useState(false);
+  const [editingMap, setEditingMap] = useState(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
 
-    useEffect(() => {
-        if (authLoading || !user) return;
+  const isAdmin = user?.role === 'admin';
+  const canEdit = user && ['admin', 'mod'].includes(user.role);
 
-        let cancelled = false;
+  const loadMaps = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await mapApi.getMaps();
+      setMaps(data);
+    } catch (e) {
+      console.error('Не удалось загрузить карты:', e);
+      setError(e.message || 'Не удалось загрузить карты');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-        setLoading(true);
+  useEffect(() => {
+    loadMaps();
+  }, [loadMaps]);
 
-        Promise.all([
-            mapApi.getDesks(),
-            mapApi.getBg(),
-            labelApi.getAll(),
-            printerApi.getAll(),
-        ])
-            .then(([desksData, bgData, labelsData, printersData]) => {
-                if (cancelled) return;
+  const handleCreate = async (name) => {
+    const created = await mapApi.createMap({ name });
+    setMaps(ms => [...ms, created]);
+    navigate(`/maps/${created.id}/edit`);
+  };
 
-                setDesks(desksData);
-                setBgImage(bgData?.data ?? null);
-                setLabels(labelsData);
-                setPrinters(printersData);
-            })
-            .catch((error) => {
-                if (!cancelled) {
-                    console.error('Не удалось загрузить карту:', error);
-                }
-            })
-            .finally(() => {
-                if (!cancelled) {
-                    setLoading(false);
-                }
-            });
+  const handleRename = async (name) => {
+    const updated = await mapApi.updateMap(editingMap.id, { name });
+    setMaps(ms => ms.map(m => (m.id === updated.id ? updated : m)));
+  };
 
-        return () => {
-            cancelled = true;
-        };
-    }, [authLoading, user]);
+  const handleDelete = async (e, officeMap) => {
+    e.stopPropagation();
+    if (deleteConfirmId !== officeMap.id) {
+      setDeleteConfirmId(officeMap.id);
+      return;
+    }
+    setBusyId(officeMap.id);
+    try {
+      await mapApi.deleteMap(officeMap.id);
+      setMaps(ms => ms.filter(m => m.id !== officeMap.id));
+      setDeleteConfirmId(null);
+    } catch (err) {
+      alert(err.message || 'Не удалось удалить карту');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
-    const handleSelectPrinter = useCallback((printer) => {
-        setSelectedPrinter(printer);
-    }, []);
+  const openMap = (id) => navigate(`/maps/${id}`);
 
-    const handleSelectDesk = useCallback((desk) => {
-        setFocusDeskId(desk.id);
-        setTimeout(() => setFocusDeskId(null), 2200);
-
-        const cx = desk.x + (desk.width ?? 100) / 2;
-        const cy = desk.y + (desk.height ?? 50) / 2;
-        mapRef.current?.panToDesk(cx, cy);
-
-    }, []);
-
-    return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-
-            <TopBar
-                actions={
-                    <>
-                        {user.role === 'admin' && (
-                            <button
-                                className="btn btn-ghost"
-                                style={{ padding: '6px 14px', fontSize: 13 }}
-                                onClick={() => navigate('/editor')}
-                                title="Открыть редактор карты"
-                            >
-                                <span
-                                    className="md-icon"
-                                    style={{ fontSize: 16 }}
-                                >
-                                    edit
-                                </span>
-                                Редактор
-                            </button>
-                        )}
-
-                        <button
-                            className="btn btn-ghost"
-                            style={{ padding: '6px 14px', fontSize: 13 }}
-                            onClick={() => setShowFeedback(true)}
-                            title="Сообщить об ошибке"
-                        >
-                            <span
-                                className="md-icon"
-                                style={{ fontSize: 16 }}
-                            >
-                                bug_report
-                            </span>
-                            Сообщить об ошибке
-                        </button>
-                    </>
-                }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <TopBar
+        title="Карты"
+        actions={
+          <>
+            {canEdit && (
+              <button
+                className="btn btn-primary"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                onClick={() => setShowCreate(true)}
+                title="Создать новую карту"
+              >
+                <span className="md-icon" style={{ fontSize: 16 }}>add</span>
+                Новая карта
+              </button>
+            )}
+            {canEdit && (
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                onClick={() => navigate('/feedback')}
+                title="Сообщения об ошибках"
+              >
+                <span className="md-icon" style={{ fontSize: 16 }}>bug_report</span>
+                Репорты
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                onClick={() => navigate('/users')}
+                title="Управление пользователями"
+              >
+                <span className="md-icon" style={{ fontSize: 16 }}>manage_accounts</span>
+                Пользователи
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                onClick={() => navigate('/admin')}
+                title="Управление справочниками"
+              >
+                <span className="md-icon" style={{ fontSize: 16 }}>settings</span>
+                Данные
+              </button>
+            )}
+            <button
+              className="btn btn-ghost"
+              style={{ padding: '6px 14px', fontSize: 13 }}
+              onClick={() => setShowChangePwd(true)}
+              title="Сменить пароль"
             >
-                <SearchBar
-                    desks={desks}
-                    printers={printers}
-                    onSelectDesk={handleSelectDesk}
-                    onSelectPrinter={handleSelectPrinter}
-                />
-            </TopBar>
+              <span className="md-icon" style={{ fontSize: 16 }}>lock</span>
+              Пароль
+            </button>
+          </>
+        }
+      />
 
+      <div className="maps-page">
+        <div className="maps-page-inner">
+          {error && (
+            <div className="maps-error">
+              <span className="md-icon" style={{ fontSize: 16, flexShrink: 0 }}>error</span>
+              <span>{error}</span>
+              <button className="md-icon-btn" onClick={() => setError(null)} style={{ marginLeft: 'auto' }}>
+                <span className="md-icon" style={{ fontSize: 16 }}>close</span>
+              </button>
+            </div>
+          )}
 
-            {loading ? (
-                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    <span className="md-icon" style={{ fontSize: 32, marginRight: 12 }}>sync</span>
-                    Загрузка карты...
-                </div>
-            ) : (
-                <OfficeMap
-                    ref={mapRef}
-                    desks={desks}
-                    labels={labels}
-                    printers={printers}
-                    selectedDeskId={focusDeskId}
-                    onDeskClick={setSelectedDesk}
-                    onPrinterDoubleClick={setSelectedPrinter}
-                    bgImageExternal={bgImage}
-                />
-            )}
+          {loading ? (
+            <div className="page-loading" style={{ minHeight: 320 }}>
+              <span className="md-icon" style={{ fontSize: 32, animation: 'spin 1s linear infinite' }}>sync</span>
+              Загрузка...
+            </div>
+          ) : maps.length === 0 ? (
+            <div className="maps-empty">
+              <span className="md-icon" style={{ fontSize: 64, color: 'var(--md-sys-color-outline)', opacity: 0.7 }}>map</span>
+              <p style={{ fontSize: 15, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                Карт пока нет
+              </p>
+              {canEdit && (
+                <button className="btn btn-primary" onClick={() => setShowCreate(true)}>
+                  <span className="md-icon" style={{ fontSize: 16 }}>add</span>
+                  Создать карту
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="maps-grid">
+              {maps.map(officeMap => {
+                const isConfirm = deleteConfirmId === officeMap.id;
+                const isBusy = busyId === officeMap.id;
+                return (
+                  <div
+                    key={officeMap.id}
+                    className={`map-card${isConfirm ? ' map-card-confirm' : ''}`}
+                    onClick={() => openMap(officeMap.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openMap(officeMap.id);
+                      }
+                    }}
+                  >
+                    <div className="map-card-thumb">
+                      {officeMap.background ? (
+                        <img src={officeMap.background} alt="" draggable={false} />
+                      ) : (
+                        <span className="md-icon map-card-placeholder">map</span>
+                      )}
 
-            {selectedDesk && (
-                <DeskViewModal
-                    desk={selectedDesk}
-                    onClose={() => setSelectedDesk(null)}
-                />
-            )}
+                      {canEdit && (
+                        <div className="map-card-actions">
+                          <button
+                            className="md-icon-btn map-card-action"
+                            title="Переименовать"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setEditingMap(officeMap);
+                              setDeleteConfirmId(null);
+                            }}
+                          >
+                            <span className="md-icon" style={{ fontSize: 18 }}>edit</span>
+                          </button>
+                          <button
+                            className="md-icon-btn map-card-action map-card-action-danger"
+                            title={isConfirm ? 'Нажмите ещё раз для подтверждения' : 'Удалить карту'}
+                            disabled={isBusy}
+                            onClick={e => handleDelete(e, officeMap)}
+                          >
+                            <span className="md-icon" style={{ fontSize: 18 }}>
+                              {isConfirm ? 'delete_forever' : 'delete'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-            {showFeedback && (
-                <FeedbackModal onClose={() => setShowFeedback(false)} />
-            )}
-
-            {selectedPrinter && (
-                <PrinterViewModal
-                    printer={selectedPrinter}
-                    onClose={() => setSelectedPrinter(null)}
-                />
-            )}
+                    <div className="map-card-body">
+                      <div className="map-card-title">{officeMap.name}</div>
+                      <div className="map-card-meta">
+                        <span className="map-card-meta-item">
+                          <span className="md-icon" style={{ fontSize: 15 }}>table_restaurant</span>
+                          Столов: {officeMap.desk_count}
+                        </span>
+                        <span className="map-card-meta-item">
+                          <span className="md-icon" style={{ fontSize: 15 }}>print</span>
+                          Принтеров: {officeMap.printer_count}
+                        </span>
+                        <span className="map-card-meta-item">
+                          <span className="md-icon" style={{ fontSize: 15 }}>title</span>
+                          Надписей: {officeMap.label_count}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-    );
+      </div>
+
+      {showCreate && (
+        <MapFormModal
+          onSave={handleCreate}
+          onClose={() => setShowCreate(false)}
+        />
+      )}
+
+      {editingMap && (
+        <MapFormModal
+          map={editingMap}
+          onSave={handleRename}
+          onClose={() => setEditingMap(null)}
+        />
+      )}
+
+      {showChangePwd && (
+        <ChangePasswordModal onClose={() => setShowChangePwd(false)} />
+      )}
+    </div>
+  );
 }

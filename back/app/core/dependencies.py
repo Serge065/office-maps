@@ -27,3 +27,9 @@ def require_admin(current_user: User = Depends(get_current_user)):
     if current_user.role != UserRole.admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return current_user
+
+
+def require_editor(current_user: User = Depends(get_current_user)):
+    if current_user.role not in (UserRole.admin, UserRole.mod):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Editor access required")
+    return current_user

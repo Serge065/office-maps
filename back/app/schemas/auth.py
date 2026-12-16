@@ -30,6 +30,11 @@ class UserCreate(BaseModel):
     role: str = "user"
 
 
+class UserUpdate(BaseModel):
+    role: Optional[str] = None
+    password: Optional[str] = None
+
+
 class UserOut(BaseModel):
     id: int
     username: str

@@ -70,18 +70,24 @@ export const authApi = {
 };
 
 export const mapApi = {
-  getDesks: () => request('GET', '/map/desks'),
-  createDesk: (body) => request('POST', '/map/desks', body),
+  getMaps: () => request('GET', '/map/maps'),
+  getMap: (id) => request('GET', `/map/maps/${id}`),
+  createMap: (body) => request('POST', '/map/maps', body),
+  updateMap: (id, body) => request('PUT', `/map/maps/${id}`, body),
+  deleteMap: (id) => request('DELETE', `/map/maps/${id}`),
+
+  getDesks: (mapId) => request('GET', `/map/desks?map_id=${mapId}`),
+  createDesk: (mapId, body) => request('POST', `/map/desks?map_id=${mapId}`, body),
   updateDesk: (id, body) => request('PUT', `/map/desks/${id}`, body),
   updateDeskPosition: (id, body) => request('PATCH', `/map/desks/${id}/position`, body),
   deleteDesk: (id) => request('DELETE', `/map/desks/${id}`),
-  getBg: () => request('GET', '/map/bg'),
-  saveBg: (body) => request('POST', '/map/bg', body),
+  getBg: (mapId) => request('GET', `/map/bg?map_id=${mapId}`),
+  saveBg: (mapId, body) => request('POST', `/map/bg?map_id=${mapId}`, body),
 };
 
 export const labelApi = {
-  getAll: () => request('GET', '/map/labels'),
-  create: (body) => request('POST', '/map/labels', body),
+  getAll: (mapId) => request('GET', `/map/labels?map_id=${mapId}`),
+  create: (mapId, body) => request('POST', `/map/labels?map_id=${mapId}`, body),
   updatePosition: (id, body) => request('PATCH', `/map/labels/${id}/position`, body),
   updateText: (id, text) => request('PATCH', `/map/labels/${id}/text`, { text }),
   updateSize: (id, body) => request('PUT', `/map/labels/${id}`, body),
@@ -144,9 +150,16 @@ export const backupApi = {
 };
 
 export const printerApi = {
-  getAll: () => request("GET", "/map/printers"),
-  create: (body) => request("POST", "/map/printers", body),
+  getAll: (mapId) => request("GET", `/map/printers?map_id=${mapId}`),
+  create: (mapId, body) => request("POST", `/map/printers?map_id=${mapId}`, body),
   update: (id, body) => request("PUT", `/map/printers/${id}`, body),
   updatePosition: (id, body) => request("PATCH", `/map/printers/${id}/position`, body),
   delete: (id) => request("DELETE", `/map/printers/${id}`),
+};
+
+export const userApi = {
+  getAll: () => request('GET', '/auth/users'),
+  create: (body) => request('POST', '/auth/users', body),
+  update: (id, body) => request('PATCH', `/auth/users/${id}`, body),
+  delete: (id) => request('DELETE', `/auth/users/${id}`),
 };

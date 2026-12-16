@@ -392,7 +392,7 @@ function BackupPanel() {
 }
 
 export default function AdminPage() {
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const [departments, setDepartments] = useState([]);
@@ -411,8 +411,6 @@ export default function AdminPage() {
       .finally(() => setLoading(false));
   }, [user]);
 
-  const handleLogout = async () => { await logout(); navigate('/'); };
-
   if (authLoading || !user) return null;
 
   return (
@@ -424,18 +422,18 @@ export default function AdminPage() {
             <button
               className="btn btn-ghost"
               style={{ padding: '6px 14px', fontSize: 13 }}
-              onClick={() => navigate('/editor')}
+              onClick={() => navigate('/')}
             >
-              <span className="md-icon" style={{ fontSize: 16 }}>map</span>
-              Карта
+              <span className="md-icon" style={{ fontSize: 16 }}>arrow_back</span>
+              К картам
             </button>
             <button
-              className="btn btn-secondary"
-              style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-              onClick={handleLogout}
+              className="btn btn-ghost"
+              style={{ padding: '6px 14px', fontSize: 13 }}
+              onClick={() => navigate('/users')}
             >
-              <span className="md-icon" style={{ fontSize: 16 }}>logout</span>
-              Выйти
+              <span className="md-icon" style={{ fontSize: 16 }}>manage_accounts</span>
+              Пользователи
             </button>
           </>
         }

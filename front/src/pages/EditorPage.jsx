@@ -1,17 +1,20 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import TopBar from '../components/TopBar';
 import SearchBar from '../components/SearchBar';
 import OfficeMap from '../components/OfficeMap';
 import DeskEditModal from '../components/DeskEditModal';
-import ChangePasswordModal from '../components/ChangePasswordModal';
 import { mapApi, labelApi, printerApi } from '../api/client';
 import PrinterEditModal from '../components/PrinterEditModal';
 
 export default function EditorPage() {
-    const { user, loading: authLoading, logout } = useAuth();
+    const { mapId } = useParams();
+    const { user, loading: authLoading } = useAuth();
     const navigate = useNavigate();
+    const [officeMap, setOfficeMap] = useState(null);
+    const [error, setError] = useState(null);
+
     const [desks, setDesks] = useState([]);
     const desksRef = useRef(desks);
     useEffect(() => { desksRef.current = desks; }, [desks]);
@@ -30,7 +33,6 @@ export default function EditorPage() {
     const [loading, setLoading] = useState(true);
     const [editingDesk, setEditingDesk] = useState(null);
     const [isNewDesk, setIsNewDesk] = useState(false);
-    const [showChangePwd, setShowChangePwd] = useState(false);
     const [focusDeskId, setFocusDeskId] = useState(null);
     const [printers, setPrinters] = useState([]);
     const printersRef = useRef(printers);
@@ -58,31 +60,53 @@ export default function EditorPage() {
 
     useEffect(() => {
         if (!user) return;
+        if (!['admin', 'mod'].includes(user.role)) {
+            navigate(`/maps/${mapId}`, { replace: true });
+            return;
+        }
+
+        let cancelled = false;
+
+        setLoading(true);
+        setError(null);
+        undoStackRef.current = [];
+
         Promise.all([
-            mapApi.getDesks(),
-            mapApi.getBg().catch(() => ({ data: null })),
-            labelApi.getAll().catch(() => []),
-            printerApi.getAll().catch(() => []),
-        ]).then(([desksData, bgData, labelsData, printersData]) => {
+            mapApi.getMap(mapId),
+            mapApi.getDesks(mapId),
+            labelApi.getAll(mapId),
+            printerApi.getAll(mapId),
+        ]).then(([mapData, desksData, labelsData, printersData]) => {
+            if (cancelled) return;
+            setOfficeMap(mapData);
             setDesks(desksData);
             desksRef.current = desksData;
-            setBgImage(bgData?.data ?? null);
+            setBgImage(mapData.background ?? null);
             setLabels(labelsData);
             labelsRef.current = labelsData;
             setPrinters(printersData);
             printersRef.current = printersData;
-        }).catch(console.error)
-            .finally(() => setLoading(false));
-    }, [user]);
+        }).catch((e) => {
+            console.error('Не удалось загрузить карту:', e);
+            if (!cancelled) setError(e.message || 'Не удалось загрузить карту');
+        })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [user, authLoading, mapId, navigate]);
 
     const handleBgChange = useCallback(async (dataUrl) => {
         setBgImage(dataUrl);
         try {
-            await mapApi.saveBg({ data: dataUrl });
+            await mapApi.saveBg(mapId, { data: dataUrl });
         } catch (e) {
             console.error('Failed to save background:', e);
         }
-    }, []);
+    }, [mapId]);
 
 
     const handleDeskClick = useCallback((desk) => {
@@ -115,12 +139,12 @@ export default function EditorPage() {
             rotation: 0,
         };
         try {
-            const created = await labelApi.create(body);
+            const created = await labelApi.create(mapId, body);
             setLabels(ls => [...ls, created]);
         } catch (e) {
             console.error('Failed to create label:', e);
         }
-    }, []);
+    }, [mapId]);
 
     const handleAddPrinterClick = useCallback(() => {
         setCreateMenuOpen(false);
@@ -169,7 +193,7 @@ export default function EditorPage() {
 
     const handlePrinterSave = useCallback(async ({ name, location, ip_address }) => {
         if (isNewPrinter) {
-            const created = await printerApi.create({
+            const created = await printerApi.create(mapId, {
                 name,
                 location,
                 ip_address,
@@ -193,7 +217,7 @@ export default function EditorPage() {
             });
             setPrinters(ps => ps.map(p => p.id === updated.id ? updated : p));
         }
-    }, [isNewPrinter, editingPrinter]);
+    }, [isNewPrinter, editingPrinter, mapId]);
 
     const pushUndo = useCallback(() => {
         undoStackRef.current = [...undoStackRef.current.slice(-49), desksRef.current.map(d => ({ ...d }))];
@@ -214,7 +238,7 @@ export default function EditorPage() {
         } catch (e) {
             console.error('Failed to save desk rotation:', e);
         }
-    }, []);
+    }, [pushUndo]);
 
 
 
@@ -231,7 +255,7 @@ export default function EditorPage() {
         } catch (e) {
             console.error('Failed to save desk position:', e);
         }
-    }, []);
+    }, [pushUndo]);
 
 
 
@@ -256,7 +280,7 @@ export default function EditorPage() {
         } catch (e) {
             console.error('Failed to save desk size:', e);
         }
-    }, []);
+    }, [pushUndo]);
 
     // ── Label move / rotate / resize / delete / text edit ───────────
 
@@ -330,7 +354,7 @@ export default function EditorPage() {
     const handleSave = useCallback(async ({ label, persons }) => {
         pushUndo();
         if (isNewDesk) {
-            const created = await mapApi.createDesk({
+            const created = await mapApi.createDesk(mapId, {
                 label,
                 x: editingDesk.x,
                 y: editingDesk.y,
@@ -352,13 +376,13 @@ export default function EditorPage() {
             });
             setDesks(ds => ds.map(d => d.id === updated.id ? updated : d));
         }
-    }, [isNewDesk, editingDesk]);
+    }, [isNewDesk, editingDesk, mapId, pushUndo]);
 
     const handleDelete = useCallback(async (deskId) => {
         pushUndo();
         await mapApi.deleteDesk(deskId);
         setDesks(ds => ds.filter(d => d.id !== deskId));
-    }, []);
+    }, [pushUndo]);
 
 
     useEffect(() => {
@@ -396,31 +420,31 @@ export default function EditorPage() {
         mapRef.current?.panToDesk(cx, cy);
     }, []);
 
-    const handleLogout = async () => {
-        await logout();
-        navigate('/');
-    };
-
     if (authLoading || !user) return null;
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             <TopBar
-                title="Редактор карты"
+                title={officeMap ? `Редактор — ${officeMap.name}` : 'Редактор карты'}
                 actions={
                     <>
                         <button
                             className="btn btn-ghost"
                             style={{ padding: '6px 14px', fontSize: 13 }}
                             onClick={() => navigate('/')}
+                            title="К списку карт"
+                        >
+                            <span className="md-icon" style={{ fontSize: 16 }}>arrow_back</span>
+                            К картам
+                        </button>
+
+                        <button
+                            className="btn btn-ghost"
+                            style={{ padding: '6px 14px', fontSize: 13 }}
+                            onClick={() => navigate(`/maps/${mapId}`)}
                             title="Перейти к просмотру карты"
                         >
-                            <span
-                                className="md-icon"
-                                style={{ fontSize: 16 }}
-                            >
-                                map
-                            </span>
+                            <span className="md-icon" style={{ fontSize: 16 }}>map</span>
                             Обычная карта
                         </button>
 
@@ -444,38 +468,17 @@ export default function EditorPage() {
                                 </div>
                             )}
                         </div>
-                        <button
-                            className="btn btn-ghost"
-                            style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-                            onClick={() => navigate('/feedback')}
-                        >
-                            <span className="md-icon" style={{ fontSize: 16 }}>bug_report</span>
-                            Репорты
-                        </button>
-                        <button
-                            className="btn btn-ghost"
-                            style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-                            onClick={() => navigate('/admin')}
-                        >
-                            <span className="md-icon" style={{ fontSize: 16 }}>settings</span>
-                            Данные
-                        </button>
-                        <button
-                            className="btn btn-ghost"
-                            style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-                            onClick={() => setShowChangePwd(true)}
-                        >
-                            <span className="md-icon" style={{ fontSize: 16 }}>lock</span>
-                            Пароль
-                        </button>
-                        <button
-                            className="btn btn-secondary"
-                            style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-                            onClick={handleLogout}
-                        >
-                            <span className="md-icon" style={{ fontSize: 16 }}>logout</span>
-                            Выйти
-                        </button>
+
+                        {user.role === 'admin' && (
+                            <button
+                                className="btn btn-ghost"
+                                style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
+                                onClick={() => navigate('/admin')}
+                            >
+                                <span className="md-icon" style={{ fontSize: 16 }}>settings</span>
+                                Данные
+                            </button>
+                        )}
                     </>
                 }
             >
@@ -491,6 +494,15 @@ export default function EditorPage() {
                 <div className="page-loading">
                     <span className="md-icon" style={{ fontSize: 32, animation: 'spin 1s linear infinite' }}>sync</span>
                     Загрузка карты...
+                </div>
+            ) : error ? (
+                <div className="page-loading" style={{ flexDirection: 'column', gap: 16 }}>
+                    <span className="md-icon" style={{ fontSize: 40, color: 'var(--md-sys-color-error)' }}>error_outline</span>
+                    <span>{error}</span>
+                    <button className="btn btn-secondary" onClick={() => navigate('/')}>
+                        <span className="md-icon" style={{ fontSize: 16 }}>arrow_back</span>
+                        К картам
+                    </button>
                 </div>
             ) : (
                 <OfficeMap
@@ -547,10 +559,6 @@ export default function EditorPage() {
                     onDelete={handlePrinterDelete}
                     onClose={() => setEditingPrinter(null)}
                 />
-            )}
-
-            {showChangePwd && (
-                <ChangePasswordModal onClose={() => setShowChangePwd(false)} />
             )}
         </div>
     );

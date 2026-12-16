@@ -6,7 +6,6 @@ import { decodeSvgDataUrl, encodeSvgDataUrl, replaceBlackColor } from '../utils/
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.12;
-const BG_STORAGE_KEY = 'office_map_bg';
 const MIN_DESK_SIZE = 40;
 const MIN_LABEL_SIZE = 40;
 
@@ -118,10 +117,7 @@ const OfficeMap = forwardRef(function OfficeMap({
 
     useEffect(() => {
         if (bgImageExternal !== undefined) {
-            setBgImage(bgImageExternal);
-        } else {
-            const saved = localStorage.getItem(BG_STORAGE_KEY);
-            if (saved) setBgImage(saved);
+            setBgImage(bgImageExternal ?? null);
         }
     }, [bgImageExternal]);
 
@@ -157,11 +153,6 @@ const OfficeMap = forwardRef(function OfficeMap({
         reader.onload = (ev) => {
             const dataUrl = ev.target.result;
             setBgImage(dataUrl);
-            try {
-                localStorage.setItem(BG_STORAGE_KEY, dataUrl);
-            } catch {
-                // QuotaExceededError — файл слишком большой для localStorage, игнорируем
-            }
             onBgChange?.(dataUrl);
         };
         reader.readAsDataURL(file);
@@ -170,7 +161,6 @@ const OfficeMap = forwardRef(function OfficeMap({
 
     const handleBgRemove = useCallback(() => {
         setBgImage(null);
-        localStorage.removeItem(BG_STORAGE_KEY);
         onBgChange?.(null);
     }, [onBgChange]);
 

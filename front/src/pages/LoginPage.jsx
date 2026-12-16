@@ -21,7 +21,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login(username, password);
-      navigate('/editor');
+      navigate('/');
     } catch (err) {
       setError(err.message || 'Неверный логин или пароль');
     } finally {

@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Cookie
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Cookie
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from app.models.user import User
-from typing import Optional
-from passlib.context import CryptContext
- 
+from app.models.user import User, UserRole
+from typing import Optional, List
+
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.schemas.auth import LoginRequest, TokenResponse, UserResponse, ChangePasswordRequest, UserCreate, UserOut
+from app.core.dependencies import get_current_user, require_admin
+from app.schemas.auth import (
+    TokenResponse, UserResponse, ChangePasswordRequest,
+    UserCreate, UserUpdate, UserOut,
+)
 from app.services.auth import (
     get_user_by_username,
     verify_password,
@@ -15,30 +17,111 @@ from app.services.auth import (
     create_refresh_token,
     verify_refresh_token,
     revoke_refresh_token,
+    revoke_all_user_tokens,
     hash_password
 )
 from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 REFRESH_COOKIE_NAME = "refresh_token"
 COOKIE_EXPIRES = settings.REFRESH_TOKEN_EXPIRES_DAYS * 24 * 60 * 60
 
-@router.post("create-user", response_model=UserOut, status_code=201)
-def create_user(payload: UserCreate, db: Session = Depends(get_db)):
-    if db.query(User).filter(User.username == payload.username).first():
-        raise HTTPException(400, "username already taken")
+
+def _parse_role(value: str) -> UserRole:
+    try:
+        return UserRole(value)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid role")
+
+
+# ── Users (admin only) ──────────────────────────────────────────
+
+@router.get("/users", response_model=List[UserOut])
+def list_users(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return db.query(User).order_by(User.id).all()
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
+    username = payload.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username is required")
+    if len(username) > 20:
+        raise HTTPException(status_code=400, detail="Username must be at most 20 characters")
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    role = _parse_role(payload.role)
+    if db.query(User).filter(User.username == username).first():
+        raise HTTPException(status_code=409, detail="Username already taken")
 
     user = User(
-        username=payload.username,
-        password_hash=pwd.hash(payload.password),
-        role=payload.role,
+        username=username,
+        password_hash=hash_password(payload.password),
+        role=role,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
     return user
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.role is not None:
+        role = _parse_role(payload.role)
+        if user.id == current_user.id and role != user.role:
+            raise HTTPException(status_code=400, detail="Cannot change your own role")
+        if user.role == UserRole.admin and role != UserRole.admin:
+            admin_count = db.query(User).filter(User.role == UserRole.admin).count()
+            if admin_count <= 1:
+                raise HTTPException(status_code=400, detail="Cannot demote the last administrator")
+        user.role = role
+
+    password_changed = False
+    if payload.password is not None:
+        if len(payload.password) < 6:
+            raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+        user.password_hash = hash_password(payload.password)
+        password_changed = True
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    if password_changed:
+        revoke_all_user_tokens(db, user.id)
+
+    return user
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+    if user.role == UserRole.admin:
+        admin_count = db.query(User).filter(User.role == UserRole.admin).count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Cannot delete the last administrator")
+    db.delete(user)
+    db.commit()
+    return None
 
 def _set_refresh_cookie(response: Response, token: str):
     response.set_cookie(
@@ -99,7 +182,7 @@ def logout(
     if refresh_token:
         revoke_refresh_token(db, refresh_token)
     
-    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/auth")
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/")
     return None
  
 @router.get("/me", response_model=UserResponse)

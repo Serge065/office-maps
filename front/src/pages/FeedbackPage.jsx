@@ -14,7 +14,7 @@ function formatDate(iso) {
 }
 
 export default function FeedbackPage() {
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const [reports, setReports] = useState([]);
@@ -80,19 +80,21 @@ export default function FeedbackPage() {
             <button
               className="btn btn-ghost"
               style={{ padding: '6px 14px', fontSize: 13 }}
-              onClick={() => navigate('/editor')}
+              onClick={() => navigate('/')}
             >
-              <span className="md-icon" style={{ fontSize: 16 }}>map</span>
-              Карта
+              <span className="md-icon" style={{ fontSize: 16 }}>arrow_back</span>
+              К картам
             </button>
-            <button
-              className="btn btn-secondary"
-              style={{ padding: '6px 14px', fontSize: 13, marginLeft: 4 }}
-              onClick={async () => { await logout(); navigate('/'); }}
-            >
-              <span className="md-icon" style={{ fontSize: 16 }}>logout</span>
-              Выйти
-            </button>
+            {user.role === 'admin' && (
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '6px 14px', fontSize: 13 }}
+                onClick={() => navigate('/users')}
+              >
+                <span className="md-icon" style={{ fontSize: 16 }}>manage_accounts</span>
+                Пользователи
+              </button>
+            )}
           </>
         }
       />
